@@ -1,213 +1,73 @@
-import React from 'react'
-import { useDisclosure } from '@chakra-ui/hooks';
+import { cloneElement, useState } from "react";
 import {
-    Modal,
-    ModalOverlay,
-    ModalContent,
-    ModalHeader,
-    ModalFooter,
-    ModalBody,
-    ModalCloseButton,
-    Button,
-    useToast,
-    FormControl,
-    Input
-} from '@chakra-ui/react'
-import { ChatState } from '../../context/ChatProvider';
-import { useState } from 'react';
-import axios from 'axios';
-import UserListItem from "../userAvatar/UserListItem"
-import UserBadgeItem from '../userAvatar/UserBadgeItem';
-import { Box } from '@chakra-ui/layout';
+  Button, FormControl, FormLabel, Input, Modal, ModalBody, ModalCloseButton, ModalContent,
+  ModalFooter, ModalHeader, ModalOverlay, Tag, TagCloseButton, TagLabel, Wrap, useDisclosure, useToast,
+} from "@chakra-ui/react";
+import axios from "axios";
+import { ChatState } from "../../context/ChatProvider";
+import UserSearch from "./UserSearch";
 
+export default function GroupChatModal({ children }) {
+  const modal = useDisclosure();
+  const [name, setName] = useState("");
+  const [members, setMembers] = useState([]);
+  const [pending, setPending] = useState(false);
+  const { user, setChats, setSelectedChat } = ChatState();
+  const toast = useToast();
 
-const GroupChatModal = ({ children }) => {
-
-    const { isOpen, onOpen, onClose } = useDisclosure();
-    const [groupChatName, setGroupChatName] = useState();
-    const [selectedUsers, setSelectedUsers] = useState([]);
-    const [search, setSearch] = useState("");
-    const [searchResult, setSearchResult] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const toast = useToast();
-
-    const { user, chats, setChats } = ChatState();
-
-    const handleSearch = async (query) => {
-        setSearch(query);
-        if (!query) {
-            return;
-        }
-        try {
-            setLoading(true);
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.get(`/api/user?search=${search}`, config);
-            // console.log(data);
-            setLoading(false);
-            setSearchResult(data);
-
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: "Failed to Load the Search Results",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom-left",
-            });
-
-        }
-
-
+  async function submit(event) {
+    event.preventDefault();
+    if (pending || !name.trim() || members.length < 2) return;
+    setPending(true);
+    try {
+      const { data } = await axios.post("/api/chat/group", {
+        name, users: members.map((member) => member._id),
+      }, { headers: { Authorization: `Bearer ${user.token}` } });
+      setChats((chats) => [data, ...chats]);
+      setSelectedChat(data);
+      setName("");
+      setMembers([]);
+      modal.onClose();
+    } catch (error) {
+      toast({ title: "Could not create group", description: error.response?.data?.message,
+        status: "error", isClosable: true });
+    } finally {
+      setPending(false);
     }
-    const handleSubmit = async () => {
+  }
 
-        if (!groupChatName || !selectedUsers) {
-            toast({
-                title: "Please fill all the feilds",
-                status: "warning",
-                duration: 5000,
-                isClosable: true,
-                position: "top",
-            });
-            return;
-        }
-        try {
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.post(
-                `/api/chat/group`,
-                {
-                    name: groupChatName,
-                    users: JSON.stringify(selectedUsers.map((u) => u._id)),
-                },
-                config
-            );
-            setChats([data, ...chats]);
-            onClose();
-            toast({
-                title: "New Group Chat Created!",
-                status: "success",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            })
-
-        } catch (error) {
-            toast({
-                title: "Failed to Create the Chat!",
-                description: error.response.data,
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-
-        }
-
-
-    }
-
-    //curly braces if goes anything wrong
-    const handleDelete = (delUser) => {
-        setSelectedUsers(selectedUsers.filter((sel) => sel._id !== delUser._id));
-
-    }
-
-    const handleGroup = (userToAdd) => {
-        if (selectedUsers.includes(userToAdd)) {
-            toast({
-                title: "User already added",
-                status: "warning",
-                duration: 5000,
-                isClosable: true,
-                position: "top",
-            });
-            return;
-        }
-
-        setSelectedUsers([...selectedUsers, userToAdd]);
-
-
-    }
-
-
-    return (
-
-        <>
-            <span onClick={onOpen}>{children}</span>
-
-            <Modal isOpen={isOpen} onClose={onClose}>
-                <ModalOverlay />
-                <ModalContent>
-                    <ModalHeader
-                        fontSize="35px"
-                        fontFamily="Work sans"
-                        display="flex"
-                        justifyContent="center"
-                    >
-                        Create Group Chat
-                    </ModalHeader>
-                    <ModalCloseButton />
-                    <ModalBody display="flex" flexDir="column" alignItems="center">
-                        <FormControl>
-                            <Input
-                                placeholder="Chat Name"
-                                mb={3}
-                                onChange={(e) => setGroupChatName(e.target.value)}
-                            />
-                        </FormControl>
-                        <FormControl>
-                            <Input
-                                placeholder="Add Users eg: John, Piyush, Jane"
-                                mb={1}
-                                onChange={(e) => handleSearch(e.target.value)}
-                            />
-                        </FormControl>
-
-                        <Box w="100%" display="flex" flexWrap="wrap">
-
-                            {/* selected users */}
-                            {selectedUsers.map(u => (
-                                <UserBadgeItem
-                                    key={user._id}
-                                    user={u}
-                                    handleFunction={() => handleDelete(u)} />
-                            ))}
-                        </Box>
-
-
-
-                        {/* render searched user */}
-                        {loading ? <div>loading</div> : (
-                            searchResult?.slice(0, 4).map(user => (
-                                <UserListItem
-                                    key={user._id}
-                                    user={user}
-                                    handleFunction={() => handleGroup(user)} />
-                            ))
-                        )}
-
-                    </ModalBody>
-
-                    <ModalFooter>
-                        <Button colorScheme='blue' onClick={handleSubmit}>
-                            Create Chat
-                        </Button>
-
-                    </ModalFooter>
-                </ModalContent>
-            </Modal>
-        </>
-    )
-
+  return (
+    <>
+      {cloneElement(children, { onClick: modal.onOpen })}
+      <Modal isOpen={modal.isOpen} onClose={modal.onClose} isCentered scrollBehavior="inside">
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>New group</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody>
+            <form id="new-group" onSubmit={submit}>
+              <FormControl id="new-group-name" isRequired mb={4}>
+                <FormLabel>Group name</FormLabel>
+                <Input value={name} onChange={(event) => setName(event.target.value)} />
+              </FormControl>
+            </form>
+            <FormLabel as="p">Choose at least two people</FormLabel>
+            <Wrap mb={3}>
+              {members.map((member) => <Tag key={member._id} colorScheme="teal">
+                <TagLabel>{member.name}</TagLabel>
+                <TagCloseButton aria-label={`Remove ${member.name}`}
+                  onClick={() => setMembers((current) => current.filter((item) => item._id !== member._id))} />
+              </Tag>)}
+            </Wrap>
+            <UserSearch excluded={members.map((member) => member._id)} disabled={pending}
+              onSelect={(member) => setMembers((current) => [...current, member])} />
+          </ModalBody>
+          <ModalFooter>
+            <Button colorScheme="teal" type="submit" form="new-group" isLoading={pending}
+              isDisabled={!name.trim() || members.length < 2}>Create group</Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+    </>
+  );
 }
-
-export default GroupChatModal

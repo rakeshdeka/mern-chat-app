@@ -1,23 +1,18 @@
-import './App.css';
-import { Switch, Route } from 'react-router-dom';
-import Homepage from './Pages/Homepage';
-import ChatPage from './Pages/ChatPage';
+import { Redirect, Route, Switch } from "react-router-dom";
+import { ChatState } from "./context/ChatProvider";
+import Homepage from "./Pages/Homepage";
+import ChatPage from "./Pages/ChatPage";
+import "./App.css";
 
-
-function App() {
-
-
+export default function App() {
+  const { user } = ChatState();
   return (
-    <div className="App">
-
+    <main className="App">
       <Switch>
-        <Route path="/" component={Homepage} exact />
-        <Route path="/chats" component={ChatPage} />
-
+        <Route exact path="/">{user ? <Redirect to="/chats" /> : <Homepage />}</Route>
+        <Route path="/chats">{user ? <ChatPage key={user._id} /> : <Redirect to="/" />}</Route>
+        <Redirect to="/" />
       </Switch>
-    </div>
+    </main>
   );
-
 }
-
-export default App;

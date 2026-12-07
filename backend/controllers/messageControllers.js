@@ -1,52 +1,42 @@
-const AsyncHandler = require("express-async-handler");
-const Message = require('../models/messageModel')
-const User = require('../models/userModel')
-const Chat = require('../models/chatModel')
+const asyncHandler = require("express-async-handler");
+const Message = require("../models/messageModel");
+const Chat = require("../models/chatModel");
+const { isObjectIdOrHexString } = require("mongoose");
 
-const sendMessage = AsyncHandler(async (req, res) => {
+async function findChat(chatId, userId) {
+  if (!isObjectIdOrHexString(chatId)) return null;
+  return Chat.findOne({ _id: chatId, users: userId }).select("users");
+}
 
-    const { content, chatId } = req.body;
+const sendMessage = asyncHandler(async (req, res) => {
+  const { content, chatId } = req.body;
+  if (typeof content !== "string" || !content.trim() || content.trim().length > 4000) {
+    return res.status(400).json({ message: "Enter a message of 1 to 4,000 characters" });
+  }
+  const chat = await findChat(chatId, req.user._id);
+  if (!chat) return res.status(404).json({ message: "Conversation not found" });
 
-    if (!content || !chatId) {
-        console.log("Invalid data passed into request");
-        return res.sendStatus(400);
-    }
+  const message = await Message.create({ sender: req.user._id, content, chat: chat._id });
+  await Chat.updateOne({
+    _id: chat._id,
+    $or: [{ latestMessage: null }, { latestMessage: { $lt: message._id } }],
+  }, { latestMessage: message._id });
 
-    var newMessage = {
-        sender: req.user._id,
-        content: content,
-        chat: chatId,
-    };
-
-    try {
-        var message = await Message.create(newMessage);
-
-        message = await message.populate("sender", "name pic");
-        message = await message.populate("chat");
-        message = await User.populate(message, {
-            path: "chat.users",
-            select: "name pic email",
-        });
-
-        await Chat.findByIdAndUpdate(req.body.chatId, { latestMessage: message });
-
-        res.json(message);
-    } catch (error) {
-        res.status(400);
-        throw new Error(error.message);
-    }
+  const payload = { ...message.toObject(), sender: {
+    _id: req.user._id, name: req.user.name, pic: req.user.pic,
+  }, chat: { _id: chat._id } };
+  req.app.get("io").to(chat.users.map((id) => `user:${id}`)).emit("message received", payload);
+  res.json(payload);
 });
 
-const allMessages = AsyncHandler(async (req, res) => {
-    try {
-        const messages = await Message.find({ chat: req.params.chatId })
-            .populate("sender", "name pic email")
-            .populate("chat");
-        res.json(messages);
-    } catch (error) {
-        res.status(400);
-        throw new Error(error.message);
-    }
+const allMessages = asyncHandler(async (req, res) => {
+  const chat = await findChat(req.params.chatId, req.user._id);
+  if (!chat) return res.status(404).json({ message: "Conversation not found" });
+
+  const messages = await Message.find({ chat: chat._id })
+    .populate("sender", "name pic")
+    .sort({ createdAt: 1, _id: 1 });
+  res.json(messages);
 });
 
 module.exports = { sendMessage, allMessages };

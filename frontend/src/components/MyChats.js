@@ -1,128 +1,64 @@
-import React from 'react'
-import { ChatState } from "../context/ChatProvider";
-import { useState, useEffect } from "react";
-import { useToast } from "@chakra-ui/react";
-import axios from "axios";
-import { Button } from "@chakra-ui/button";
-import { Box, Stack, Text } from '@chakra-ui/layout';
+import { useEffect, useState } from "react";
 import { AddIcon } from "@chakra-ui/icons";
+import { Avatar, Button, Heading, Text, useToast } from "@chakra-ui/react";
+import axios from "axios";
+import { ChatState } from "../context/ChatProvider";
+import { getSenderFull } from "../config/ChatLogics";
 import ChatLoading from "./ChatLoading";
-import { getSender } from '../config/ChatLogics';
-import GroupChatModal from './miscellaneous/GroupChatModal';
+import GroupChatModal from "./miscellaneous/GroupChatModal";
 
+export default function MyChats({ revision }) {
+  const { selectedChat, setSelectedChat, user, setUser, chats, setChats } = ChatState();
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const toast = useToast();
+  const token = user.token;
 
-const MyChats = ({ fetchAgain }) => {
-    const [loggedUser, setLoggedUser] = useState();
+  useEffect(() => {
+    const controller = new AbortController();
+    setFailed(false);
+    axios.get("/api/chat", {
+      headers: { Authorization: `Bearer ${token}` }, signal: controller.signal,
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setChats(data);
+      setSelectedChat((chat) => data.find((item) => item._id === chat?._id) || chat);
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      if (error.response?.status === 401) setUser(null);
+      setFailed(true);
+      toast({ title: "Could not load conversations", description: error.response?.data?.message,
+        status: "error", isClosable: true });
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [revision, retry, setChats, setSelectedChat, setUser, toast, token]);
 
-    const { selectedChat, setSelectedChat, user, chats, setChats } = ChatState();
-    const toast = useToast()
-
-    const fetchChats = async () => {
-        // console.log(user._id);
-        try {
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-
-            const { data } = await axios.get("/api/chat", config);
-            console.log(data);
-            setChats(data);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: "Failed to Load the chats",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom-left",
-            });
-        }
-    };
-
-    useEffect(() => {
-        setLoggedUser(JSON.parse(localStorage.getItem("userInfo")));
-        fetchChats();
-        // eslint-disable-next-line
-    }, [fetchAgain]);
-
-    return (
-        <Box
-            display={{ base: selectedChat ? "none" : "flex", md: "flex" }}
-            flexDir="column"
-            alignItems="center"
-            p={3}
-            bg="white"
-            w={{ base: "100%", md: "31%" }}
-            h="100%"
-            borderRadius="lg"
-            borderWidth="1px"
-        >
-            <Box
-                pb={3}
-                px={3}
-                fontSize={{ base: "28px", md: "30px" }}
-                fontFamily="Work sans"
-                d="flex"
-                w="100%"
-                justifyContent="space-between"
-                alignItems="center"
-            >
-                MyChats
-                <GroupChatModal>
-                    <Button
-                        d="flex"
-                        fontSize={{ base: "17px", md: "10px", lg: "17px" }}
-                        rightIcon={<AddIcon />}
-                    >
-                        New Group Chat
-                    </Button>
-                </GroupChatModal>
-
-            </Box>
-            <Box
-                d="flex"
-                flexDir="column"
-                p={3}
-                bg="#F8F8F8"
-                w="100%"
-                h="100%"
-                borderRadius="lg"
-                overflowY="hidden"
-            >
-                {chats ? (
-                    <Stack overflowY="scroll">
-                        {chats.map((chat) => (
-                            <Box
-                                onClick={() => setSelectedChat(chat)}
-                                cursor="pointer"
-                                bg={selectedChat === chat ? "#38B2AC" : "#E8E8E8"}
-                                color={selectedChat === chat ? "white" : "black"}
-                                px={3}
-                                py={2}
-                                borderRadius="lg"
-                                key={chat._id}
-                            >
-                                <Text>
-                                    {!chat.isGroupChat ? getSender(loggedUser, chat.users) : chat.chatName}
-                                </Text>
-
-                            </Box>
-
-
-                        ))}
-
-                    </Stack>
-
-                ) : (
-                    <ChatLoading />
-                )}
-
-            </Box>
-
-        </Box>
-    )
+  return (
+    <aside className={`chat-list ${selectedChat ? "chat-list-hidden" : ""}`} aria-label="Conversations">
+      <div className="list-heading">
+        <Heading as="h1" size="md">Conversations</Heading>
+        <GroupChatModal><Button leftIcon={<AddIcon />} size="sm" colorScheme="teal" variant="outline">New group</Button></GroupChatModal>
+      </div>
+      <div className="chat-list-scroll">
+        {loading && !chats.length && <ChatLoading />}
+        {failed && <Button onClick={() => setRetry((value) => value + 1)} size="sm" m={3}>Retry loading chats</Button>}
+        {!loading && !failed && !chats.length &&
+          <Text color="gray.600" p={4}>Search for someone to start your first conversation.</Text>}
+        {chats.map((chat) => {
+          const peer = getSenderFull(user, chat.users);
+          const title = chat.isGroupChat ? chat.chatName : peer.name;
+          return (
+            <button key={chat._id} className="chat-list-item" aria-pressed={selectedChat?._id === chat._id}
+              onClick={() => setSelectedChat(chat)}>
+              <Avatar size="sm" name={title} src={chat.isGroupChat ? undefined : peer.pic} bg="teal.100" color="teal.800" />
+              <span className="chat-list-label"><strong>{title}</strong><span>{chat.latestMessage?.content || "No messages yet"}</span></span>
+            </button>
+          );
+        })}
+      </div>
+    </aside>
+  );
 }
-
-export default MyChats

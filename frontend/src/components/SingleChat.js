@@ -1,263 +1,158 @@
-import React, { useEffect, useState } from 'react'
-import { ChatState } from '../context/ChatProvider'
-import { Text, Box } from '@chakra-ui/layout';
-import { IconButton } from '@chakra-ui/button'
-import { ArrowBackIcon } from '@chakra-ui/icons'
-import { getSender, getSenderFull } from '../config/ChatLogics';
-import ProfileModal from './miscellaneous/ProfileModal';
-import UpdateGroupChatModal from './miscellaneous/UpdateGroupChatModal'
-import axios from 'axios';
-import { useToast } from '@chakra-ui/react';
-import ScrollableChat from './ScrollableChat';
-import { FormControl, Input, Spinner } from '@chakra-ui/react';
-import './styles.css'
-import io from 'socket.io-client'
+import { useEffect, useRef, useState } from "react";
+import { ArrowBackIcon } from "@chakra-ui/icons";
+import { Avatar, Button, Heading, IconButton, Input, Spinner, Text, useToast } from "@chakra-ui/react";
+import axios from "axios";
+import { ChatState } from "../context/ChatProvider";
+import { getSenderFull } from "../config/ChatLogics";
+import ProfileModal from "./miscellaneous/ProfileModal";
+import UpdateGroupChatModal from "./miscellaneous/UpdateGroupChatModal";
+import ScrollableChat from "./ScrollableChat";
 
-const ENDPOINT = 'http://localhost:5000';
-
-
-var socket, selectedChatCompare;
-
-const SingleChat = ({ fetchAgain, setFetchAgain }) => {
-
-    const [messages, setMessages] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [newMessage, setNewMessage] = useState("");
-    const [socketConnected, setSocketConnected] = useState(false);
-    const [typing, setTyping] = useState(false);
-    const [istyping, setIsTyping] = useState(false);
-    const toast = useToast();
-
-    const { user, selectedChat, setSelectedChat } = ChatState();
-
-    const fetchMessages = async () => {
-
-        if (!selectedChat) return;
-
-        try {
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-
-            setLoading(true);
-
-            const { data } = await axios.get(
-                `/api/message/${selectedChat._id}`,
-                config
-            );
-            console.log(messages);
-            setMessages(data);
-            setLoading(false);
-
-            socket.emit("join chat", selectedChat._id);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: "Failed to Load the Messages",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-        }
-    }
-
-    // Error: React Hook useEffect has a missing dependency: 'fetchMessages'.Either include it or remove the dependency array 
-
-    useEffect(() => {
-        socket = io(ENDPOINT);
-        socket.emit("setup", user);
-        socket.on('connected', () => setSocketConnected(true))
-        socket.on("typing", () => setIsTyping(true));
-        socket.on("stop typing", () => setIsTyping(false));
-
-    }, [])
-
-
-    useEffect(() => {
-        fetchMessages();
-        selectedChatCompare = selectedChat;
-
-    }, [selectedChat])
-
-    useEffect(() => {
-        socket.on("message recieved", (newMessageRecieved) => {
-            if (
-                !selectedChatCompare || // if chat is not selected or doesn't match current chat
-                selectedChatCompare._id !== newMessageRecieved.chat._id
-            ) {
-                //     if (!notification.includes(newMessageRecieved)) {
-                //         setNotification([newMessageRecieved, ...notification]);
-                //         setFetchAgain(!fetchAgain);
-                //     }
-            } else {
-                setMessages([...messages, newMessageRecieved]);
-            }
-        });
-    });
-
-
-
-
-
-
-    const sendMessage = async (event) => {
-        if (event.key === "Enter" && newMessage) {
-            socket.emit('stop typing', selectedChat._id);
-            try {
-                const config = {
-                    headers: {
-                        "Content-type": "application/json",
-                        Authorization: `Bearer ${user.token}`,
-                    },
-                };
-                setNewMessage("");
-                const { data } = await axios.post(
-                    "/api/message",
-                    {
-                        content: newMessage,
-                        chatId: selectedChat._id,
-                    },
-                    config
-                );
-                console.log(data);
-
-                socket.emit('new message', data);
-
-                setMessages([...messages, data]);
-
-            } catch (error) {
-                toast({
-                    title: "Error Occured!",
-                    description: "Failed to send the Message",
-                    status: "error",
-                    duration: 5000,
-                    isClosable: true,
-                    position: "bottom",
-                });
-
-            }
-        }
-    }
-
-
-
-    const typingHandler = (e) => {
-
-        setNewMessage(e.target.value);
-        // typing indicator logic
-
-        if (!socketConnected) return;
-
-        if (!typing) {
-            setTyping(true);
-            socket.emit("typing", selectedChat._id);
-        }
-        let lastTypingTime = new Date().getTime();
-        var timerLength = 3000;
-        setTimeout(() => {
-            var timeNow = new Date().getTime();
-            var timeDiff = timeNow - lastTypingTime;
-            if (timeDiff >= timerLength && typing) {
-                socket.emit("stop typing", selectedChat._id);
-                setTyping(false);
-            }
-        }, timerLength);
-
-    };
-
-    return <>
-        {
-
-            selectedChat ? (
-                <>
-                    <Text
-                        fontSize={{ base: "28px", md: "30px" }}
-                        pb={3}
-                        px={2}
-                        w="100%"
-                        fontFamily="Work sans"
-                        display="flex"
-                        justifyContent={{ base: "space-between" }}
-                        alignItems="center">
-                        <IconButton
-                            display={{ base: "flex", md: "none" }}
-                            icon={<ArrowBackIcon />}
-                            onClick={() => setSelectedChat("")}
-                        />
-                        {
-                            !selectedChat.isGroupChat ? (
-                                <>
-                                    {getSender(user, selectedChat.users)}
-                                    <ProfileModal user={getSenderFull(user, selectedChat.users)}
-                                    />
-                                </>
-                            ) : (
-                                <>
-                                    {selectedChat.chatName.toUpperCase()}
-                                    <UpdateGroupChatModal
-
-                                        fetchAgain={fetchAgain}
-                                        setFetchAgain={setFetchAgain}
-                                        fetchMessages={fetchMessages}
-                                    />
-                                </>
-                            )}
-
-                    </Text>
-                    <Box
-                        display="flex"
-                        flexDir="column"
-                        justifyContent="flex-end"
-                        p={3}
-                        bg="#E8E8E8"
-                        w="100%"
-                        h="100%"
-                        borderRadius="lg"
-                        overflowY="hidden">
-                        {/* Messages here */}
-                        {loading ? (
-                            <Spinner
-                                size="xl"
-                                w={20}
-                                h={20}
-                                alignSelf="center"
-                                margin="auto"
-
-                            />
-                        ) : (
-                            <div className='messages'>
-                                <ScrollableChat messages={messages} />
-                            </div>
-                        )}
-                        <FormControl onKeyDown={sendMessage} isRequired mt={3}>
-                            {istyping ? <div>
-                                Typing...
-
-                            </div> : <></>}
-
-                            <Input
-                                variant="filled"
-                                bg="#E0E0E0"
-                                placeholder="Enter a message.."
-                                value={newMessage}
-                                onChange={typingHandler} />
-                        </FormControl>
-
-                    </Box>
-                </>
-            ) : (
-                <Box display="flex" alignItems="center" justifyContent="center" h="100%">
-                    <Text fontSize="3xl" pb={3} fontFamily="Work sans">
-                        Click on a user to start chatting
-                    </Text>
-                </Box>
-
-            )}
-    </>
-
+function mergeMessages(first, second) {
+  const byId = new Map([...first, ...second].map((message) => [message._id, message]));
+  return [...byId.values()].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt) || a._id.localeCompare(b._id));
 }
 
-export default SingleChat
+export default function SingleChat({ socket, refreshChats }) {
+  const { user, selectedChat, setSelectedChat, setChats } = ChatState();
+  const chatId = selectedChat._id;
+  const token = user.token;
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [status, setStatus] = useState("loading");
+  const [retry, setRetry] = useState(0);
+  const [typists, setTypists] = useState([]);
+  const typingTimer = useRef(null);
+  const lastTyping = useRef(0);
+  const toast = useToast();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timers = new Map();
+
+    async function loadMessages() {
+      try {
+        const { data } = await axios.get(`/api/message/${chatId}`, {
+          headers: { Authorization: `Bearer ${token}` }, signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setMessages((current) => mergeMessages(data, current));
+        setStatus("ready");
+      } catch {
+        if (!controller.signal.aborted) setStatus("failed");
+      }
+    }
+
+    function receive(message) {
+      if (message.chat._id === chatId) setMessages((current) => mergeMessages(current, [message]));
+    }
+
+    function stopTyping(event) {
+      if (event.chatId !== chatId) return;
+      clearTimeout(timers.get(event.userId));
+      timers.delete(event.userId);
+      setTypists((current) => current.filter((id) => id !== event.userId));
+    }
+
+    function startTyping(event) {
+      if (event.chatId !== chatId) return;
+      clearTimeout(timers.get(event.userId));
+      setTypists((current) => current.includes(event.userId) ? current : [...current, event.userId]);
+      timers.set(event.userId, setTimeout(() => stopTyping(event), 4000));
+    }
+
+    socket?.on("connect", loadMessages);
+    socket?.on("message received", receive);
+    socket?.on("typing", startTyping);
+    socket?.on("stop typing", stopTyping);
+    loadMessages();
+    return () => {
+      controller.abort();
+      socket?.off("connect", loadMessages);
+      socket?.off("message received", receive);
+      socket?.off("typing", startTyping);
+      socket?.off("stop typing", stopTyping);
+      timers.forEach(clearTimeout);
+    };
+  }, [chatId, retry, socket, token]);
+
+  useEffect(() => () => {
+    clearTimeout(typingTimer.current);
+    if (typingTimer.current && socket?.connected) socket.emit("stop typing", chatId);
+    typingTimer.current = null;
+  }, [chatId, socket]);
+
+  function updateDraft(event) {
+    const value = event.target.value;
+    setDraft(value);
+    if (!socket?.connected) return;
+    const now = Date.now();
+    if (value.trim() && now - lastTyping.current > 1000) {
+      socket.emit("typing", chatId);
+      lastTyping.current = now;
+    }
+    clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => {
+      socket.volatile.emit("stop typing", chatId);
+      typingTimer.current = null;
+      lastTyping.current = 0;
+    }, 2200);
+  }
+
+  async function send(event) {
+    event.preventDefault();
+    if (sending || !draft.trim()) return;
+    setSending(true);
+    clearTimeout(typingTimer.current);
+    typingTimer.current = null;
+    lastTyping.current = 0;
+    if (socket?.connected) socket.emit("stop typing", chatId);
+
+    try {
+      const { data } = await axios.post("/api/message", { chatId, content: draft }, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setDraft((current) => current === draft ? "" : current);
+      setMessages((current) => mergeMessages(current, [data]));
+      setChats((current) => current.map((chat) => chat._id === chatId ? { ...chat, latestMessage: data } : chat));
+      if (!socket?.connected) refreshChats();
+    } catch (error) {
+      toast({ title: "Message could not be sent", description: error.response?.data?.message,
+        status: "error", isClosable: true });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const peer = getSenderFull(user, selectedChat.users);
+  const title = selectedChat.isGroupChat ? selectedChat.chatName : peer.name;
+  return (
+    <>
+      <header className="conversation-heading">
+        <IconButton display={{ base: "inline-flex", md: "none" }} variant="ghost" aria-label="Back to conversations"
+          icon={<ArrowBackIcon />} onClick={() => setSelectedChat(null)} />
+        <Avatar size="sm" name={title} src={selectedChat.isGroupChat ? undefined : peer.pic} />
+        <div className="conversation-title">
+          <Heading as="h2" size="sm" isTruncated>{title}</Heading>
+          <Text fontSize="sm" color="gray.600">{selectedChat.isGroupChat ? `${selectedChat.users.length} members` : "Direct message"}</Text>
+        </div>
+        {selectedChat.isGroupChat ? <UpdateGroupChatModal refreshChats={refreshChats} /> : <ProfileModal user={peer} />}
+      </header>
+      <div className="conversation-body">
+        {status === "loading" && <Spinner label="Loading messages" m="auto" color="teal.600" />}
+        {status === "failed" && <Button m="auto" onClick={() => { setStatus("loading"); setRetry((value) => value + 1); }}>Retry loading messages</Button>}
+        {status === "ready" && !messages.length && <Text m="auto" color="gray.600">No messages yet. Say hello.</Text>}
+        {!!messages.length && <ScrollableChat messages={messages} userId={user._id} />}
+      </div>
+      <div className="composer">
+        {typists.length > 0 && <Text role="status" fontSize="sm" color="gray.600" mb={2}>Typing…</Text>}
+        <form onSubmit={send}>
+          <Input aria-label="Message" placeholder="Write a message…" maxLength={4000} value={draft} onChange={updateDraft} />
+          <Button type="submit" colorScheme="teal" isLoading={sending} isDisabled={!draft.trim()}>Send</Button>
+        </form>
+      </div>
+    </>
+  );
+}

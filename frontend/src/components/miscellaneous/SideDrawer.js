@@ -1,224 +1,68 @@
-import { Box, Text } from "@chakra-ui/layout";
+import { useState } from "react";
+import { ChatIcon, ChevronDownIcon, SearchIcon } from "@chakra-ui/icons";
 import {
-    Menu,
-    MenuButton,
-    MenuDivider,
-    MenuItem,
-    MenuList,
-    Tooltip,
-    Drawer,
-    DrawerOverlay,
-    DrawerContent,
-    DrawerHeader,
-    DrawerBody,
-    Input,
-    useToast
+  Avatar, Button, Drawer, DrawerBody, DrawerCloseButton, DrawerContent, DrawerHeader, DrawerOverlay,
+  Menu, MenuButton, MenuItem, MenuList, Spinner, useDisclosure, useToast,
 } from "@chakra-ui/react";
-import { Button } from "@chakra-ui/button";
-import { Spinner } from "@chakra-ui/spinner";
-import { BellIcon, ChevronDownIcon } from "@chakra-ui/icons";
-import { Avatar } from "@chakra-ui/avatar"
+import axios from "axios";
 import { ChatState } from "../../context/ChatProvider";
 import ProfileModal from "./ProfileModal";
-import { useHistory } from "react-router-dom";
-import { useDisclosure } from "@chakra-ui/hooks"
-import axios from "axios";
-import ChatLoading from "../ChatLoading"
-import UserListItem from "../userAvatar/UserListItem";
+import UserSearch from "./UserSearch";
 
+export default function SideDrawer() {
+  const { user, setUser, setSelectedChat, setChats } = ChatState();
+  const search = useDisclosure();
+  const profile = useDisclosure();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
 
-
-
-
-import React, { useState } from 'react'
-
-
-const SideDrawer = () => {
-
-    const [search, setSearch] = useState("")
-    const [searchResult, setSearchResult] = useState([])
-    const [loading, setLoading] = useState(false)
-    const [loadingChat, setLoadingChat] = useState()
-    const { user, setSelectedChat, chats, setChats } = ChatState();
-    const history = useHistory()
-    const { isOpen, onOpen, onClose } = useDisclosure();
-
-
-
-
-    const logoutHandler = () => {
-        localStorage.removeItem("userInfo");
-        // setUser(null);
-
-        history.go("/");
-    };
-
-    const toast = useToast();
-
-    const handleSearch = async () => {
-
-        if (!search) {
-            toast({
-                title: "Please Enter something in search",
-                status: "warning",
-                duration: 5000,
-                isClosable: true,
-                position: "top-left",
-            });
-            return;
-        }
-        try {
-            setLoading(true);
-
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-
-            const { data } = await axios.get(`/api/user?search=${search}`, config);
-
-            setLoading(false);
-            setSearchResult(data);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: "Failed to Load the Search Results",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom-left",
-            });
-
-        }
-
+  async function accessChat(member) {
+    if (pending) return;
+    setPending(true);
+    try {
+      const { data } = await axios.post("/api/chat", { userId: member._id }, {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      setChats((chats) => chats.some((chat) => chat._id === data._id) ? chats : [data, ...chats]);
+      setSelectedChat(data);
+      search.onClose();
+    } catch (error) {
+      toast({ title: "Could not open conversation", description: error.response?.data?.message,
+        status: "error", isClosable: true });
+    } finally {
+      setPending(false);
     }
+  }
 
-    const accessChat = async (userId) => {
-
-        console.log(userId);
-
-        try {
-            setLoadingChat(true);
-            const config = {
-                headers: {
-                    "Content-type": "application/json",
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.post(`/api/chat`, { userId }, config);
-
-            if (!chats.find((c) => c._id === data._id)) setChats([data, ...chats]);
-            setSelectedChat(data);
-            setLoadingChat(false);
-            onClose();
-        } catch (error) {
-            toast({
-                title: "Error fetching the chat",
-                description: error.message,
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom-left",
-            });
-        }
-
-    }
-    return <>
-        <Box
-            display="flex"
-            justifyContent="space-between"
-            alignItems="center"
-            bg="white"
-            w="100%"
-            p="5px 10px 5px 10px"
-            borderWidth="5px">
-            <Tooltip label="Search Users to chat"
-                hasArrow
-                placement="bottom-end"
-            >
-                <Button variant="ghost" onClick={onOpen}>
-                    <i class="fas fa-search"></i>
-                    <Text display={{ base: "md", md: "flex" }} p="4">
-                        Serach User
-                    </Text>
-                </Button>
-
-            </Tooltip>
-
-            <Text fontSize="2xl" fontFamily="Work sans">
-                Chat App
-            </Text>
-            <div>
-                <Menu>
-                    <MenuButton p={1}>
-                        <BellIcon fontSize="2xl" m={1} />
-                    </MenuButton>
-                    {/* <MenuList></MenuList> */}
-                </Menu>
-                <Menu>
-                    <MenuButton
-                        as={Button}
-                        rightIcon={<ChevronDownIcon />}>
-                        <Avatar size="sm" cursor="pointer" name={user.name}
-                            src={user.pic} />
-                    </MenuButton>
-                    <MenuList>
-                        <ProfileModal user={user}>
-                            <MenuItem>My Profile</MenuItem>{" "}
-                        </ProfileModal>
-
-
-                        <MenuDivider />
-                        <MenuItem onClick={logoutHandler}>Logout</MenuItem>
-                    </MenuList>
-
-                </Menu>
-
-
-            </div>
-
-        </Box>
-        <Drawer placement='left' onClose={onClose} isOpen={isOpen}>
-            <DrawerOverlay />
-            <DrawerContent>
-                <DrawerHeader borderBottomWidth="1px"> Search Users</DrawerHeader>
-                <DrawerBody>
-                    <Box display="flex" pb={2}>
-                        <Input
-                            placeholder="Search by name or email"
-                            mr={2}
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                        />
-                        <Button
-                            onClick={handleSearch}
-                        >Go</Button>
-                    </Box>
-                    {loading ? (
-                        <ChatLoading />
-
-                    ) : (
-
-                        searchResult?.map((user) => (
-                            <UserListItem
-                                key={user._id}
-                                user={user}
-                                handleFunction={() => accessChat(user._id)}
-                            />
-                        ))
-
-
-                    )}
-                    {loadingChat && <Spinner ml="auto" display="flex" />}
-                </DrawerBody>
-
-            </DrawerContent>
-
-
-        </Drawer>
-    </>;
+  return (
+    <>
+      <header className="chat-toolbar">
+        <div className="brand"><ChatIcon /> Chat Room</div>
+        <div className="toolbar-actions">
+          <Button leftIcon={<SearchIcon />} onClick={search.onOpen} variant="outline" size="sm">Find people</Button>
+          <Menu>
+            <MenuButton as={Button} variant="ghost" size="sm" rightIcon={<ChevronDownIcon />} aria-label="Account menu">
+              <Avatar size="xs" name={user.name} src={user.pic} />
+            </MenuButton>
+            <MenuList>
+              <MenuItem onClick={profile.onOpen}>My profile</MenuItem>
+              <MenuItem onClick={() => setUser(null)}>Sign out</MenuItem>
+            </MenuList>
+          </Menu>
+        </div>
+      </header>
+      <ProfileModal user={user} disclosure={profile} />
+      <Drawer placement="left" onClose={search.onClose} isOpen={search.isOpen}>
+        <DrawerOverlay />
+        <DrawerContent>
+          <DrawerCloseButton />
+          <DrawerHeader>Find people</DrawerHeader>
+          <DrawerBody>
+            {search.isOpen && <UserSearch onSelect={accessChat} disabled={pending} />}
+            {pending && <Spinner label="Opening conversation" />}
+          </DrawerBody>
+        </DrawerContent>
+      </Drawer>
+    </>
+  );
 }
-
-
-export default SideDrawer;

@@ -1,76 +1,26 @@
-import { useDisclosure } from '@chakra-ui/hooks';
-import { IconButton } from '@chakra-ui/button';
-import { ViewIcon } from '@chakra-ui/icons';
-import React from 'react'
+import { ViewIcon } from "@chakra-ui/icons";
 import {
-    Modal,
-    ModalOverlay,
-    ModalContent,
-    ModalCloseButton,
-    ModalBody,
-    ModalFooter,
-    ModalHeader,
-    Button,
-    Image,
-    Text
-} from '@chakra-ui/react';
+  Avatar, IconButton, Modal, ModalBody, ModalCloseButton, ModalContent, ModalHeader,
+  ModalOverlay, Text, useDisclosure,
+} from "@chakra-ui/react";
 
-const ProfileModal = ({ user, children }) => {
-
-    const { isOpen, onOpen, onClose } = useDisclosure();
-
-    return (
-        <>
-            {children ? (
-                <span onClick={onOpen}>{children}</span>
-            ) : (
-                <IconButton
-                    display={{ base: "flex" }}
-                    icon={<ViewIcon />}
-                    onClick={onOpen}
-                />
-
-            )}
-            <Modal size="lg" isOpen={isOpen} onClose={onClose} isCentered>
-                <ModalOverlay />
-                <ModalContent h="410px">
-                    <ModalHeader
-                        fontSize="40px"
-                        fontFamily="Work sans"
-                        display="flex"
-                        justifyContent="center"
-                    >{user.name}</ModalHeader>
-                    <ModalCloseButton />
-                    <ModalBody
-                        display="flex"
-                        flexDir="column"
-                        alignItems="center"
-                        justifyContent="space-between" >
-                        <Image
-                            borderRadius="full"
-                            boxSize="150px"
-                            src={user.pic}
-                            alt={user.name}
-                        />
-                        <Text fontSize={{ base: "28px", md: "30px" }}
-                            fontFamily="Work sans">
-                            Email: {user.email}
-                        </Text>
-                    </ModalBody>
-
-                    <ModalFooter>
-                        <Button colorScheme="blue" mr={3} onClick={onClose}>
-                            Close
-                        </Button>
-
-                    </ModalFooter>
-                </ModalContent>
-            </Modal>
-
-
-        </>
-    );
-
-};
-
-export default ProfileModal
+export default function ProfileModal({ user, disclosure }) {
+  const local = useDisclosure();
+  const { isOpen, onOpen, onClose } = disclosure || local;
+  return (
+    <>
+      {!disclosure && <IconButton aria-label="View profile" icon={<ViewIcon />} onClick={onOpen} variant="ghost" />}
+      <Modal isOpen={isOpen} onClose={onClose} isCentered>
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>{user.name}</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody pb={6}>
+            <Avatar name={user.name} src={user.pic} size="xl" />
+            {user.email && <Text mt={3} overflowWrap="anywhere">{user.email}</Text>}
+          </ModalBody>
+        </ModalContent>
+      </Modal>
+    </>
+  );
+}

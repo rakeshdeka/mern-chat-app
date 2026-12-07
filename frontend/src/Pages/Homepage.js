@@ -1,64 +1,27 @@
-import React from 'react'
-import { Box, Container, Tab, TabList, TabPanel, TabPanels, Tabs, Text } from '@chakra-ui/react'
-import Login from '../components/Authentication/Login';
-import SignUp from '../components/Authentication/SignUp';
-import { useHistory } from 'react-router-dom';
-import { useEffect } from "react";
-//if something goes wrong here remeber to change location of useHistory
-const Homepage = () => {
+import { ChatIcon } from "@chakra-ui/icons";
+import { Box, Heading, Tab, TabList, TabPanel, TabPanels, Tabs, Text } from "@chakra-ui/react";
+import Login from "../components/Authentication/Login";
+import SignUp from "../components/Authentication/SignUp";
 
-
-  // eslint-disable-next-line
-  const history = useHistory();
-
-  useEffect(() => {
-    const user = JSON.parse(localStorage.getItem("userInfo"));
-
-
-    if (user) {
-      // history.push("/chats");
-
-    }
-
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [history]);
-
-
+export default function Homepage() {
   return (
-    <Container maxW="xl" centerContent>
-      <Box
-        display="flex"
-        justifyContent="center"
-        p={3}
-        bg="#ddddf7"
-        w="100%"
-        m="40px 0 15px 0"
-        borderRadius="lg"
-        borderWidth="1px"
-      >
-        <Text align="center" fontSize="4xl" fontFamily="Work sans" color="black">
-          Chat-App
-        </Text>
-      </Box>
-      <Box bg="#ddddf7" w="100%" p={4} borderRadius="lg" borderWidth="1px">
-        <Tabs variant='soft-rounded'>
-          <TabList mb='1em'>
-            <Tab width="50%">Login</Tab>
-            <Tab width="50%">Sign Up</Tab>
-          </TabList>
-          <TabPanels>
-            <TabPanel>
-              <Login />
-            </TabPanel>
-            <TabPanel>
-              <SignUp />
-            </TabPanel>
-          </TabPanels>
-        </Tabs>
-      </Box>
-    </Container>
+    <div className="auth-layout">
+      <section className="auth-intro">
+        <div className="brand"><ChatIcon /> Chat Room</div>
+        <Heading as="h1" size="2xl" lineHeight="1.1">Keep the conversation going.</Heading>
+        <Text color="green.100" fontSize="lg">Send a direct message or get everyone together in a group chat.</Text>
+      </section>
+      <section className="auth-panel">
+        <Box maxW="420px" width="100%">
+          <Tabs colorScheme="teal" isLazy>
+            <TabList mb={5}><Tab>Sign in</Tab><Tab>Create account</Tab></TabList>
+            <TabPanels>
+              <TabPanel p={0}><Login /></TabPanel>
+              <TabPanel p={0}><SignUp /></TabPanel>
+            </TabPanels>
+          </Tabs>
+        </Box>
+      </section>
+    </div>
   );
-};
-
-export default Homepage
+}

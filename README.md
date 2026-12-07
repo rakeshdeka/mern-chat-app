@@ -1,5 +1,15 @@
 # mern-chat-app
 
+## Run locally
+
+1. Install dependencies with `npm ci` and `npm --prefix frontend ci --legacy-peer-deps`.
+2. Start MongoDB locally or set `MONGO_URI` in a root `.env` file to your MongoDB connection string. The default is `mongodb://127.0.0.1:27017/mern-chat-app`.
+3. Set `JWT_SECRET` in the same file to a long random secret. Keep the file out of Git.
+4. Run `npm start` from the root, then run `npm --prefix frontend start` in another terminal and open http://localhost:3000. The frontend development proxy expects the backend on port 5000.
+5. To serve the production frontend from Express, run `npm --prefix frontend run build` and restart the backend, then open http://localhost:5000.
+
+Create an account in the app to start chatting.
+
 # Features
 
 ### Authenticaton

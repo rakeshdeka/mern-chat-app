@@ -1,72 +1,86 @@
-const express = require('express');
-const dotenv = require('dotenv');
-const { chats } = require("./data/data");
-const connectDB = require('./config/db');
-const colors = require("colors");
-const userRoutes = require("./routes/userRoutes");
-const chatRoutes = require("./routes/chatRoutes");
-const messageRoutes = require("./routes/messageRoutes");
+const express = require("express");
+const path = require("path");
+const fs = require("fs");
+const dotenv = require("dotenv");
+const { createServer } = require("http");
+const { Server } = require("socket.io");
+const connectDB = require("./config/db");
+const Chat = require("./models/chatModel");
+const User = require("./models/userModel");
+const { verifyToken } = require("./middleware/authMiddleware");
 const { notFound, errorHandler } = require("./middleware/errorMiddleware");
 
-dotenv.config();
-console.log('MongoDB URI:', process.env.MONGO_URI); // Log the URI to check if it's loaded correctly
-connectDB();
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
+dotenv.config({ path: path.join(__dirname, ".env") });
 
 const app = express();
+const server = createServer(app);
+const io = new Server(server);
+app.set("io", io);
+app.use(express.json());
+app.use("/api/user", require("./routes/userRoutes"));
+app.use("/api/chat", require("./routes/chatRoutes"));
+app.use("/api/message", require("./routes/messageRoutes"));
 
-app.use(express.json()); // to accept JSON data
-
-app.get('/', (req, res) => {
-    res.send('API is running');
-});
-
-app.use('/api/user', userRoutes);
-app.use('/api/chat', chatRoutes);
-app.use('/api/message', messageRoutes);
-
+const build = path.resolve(__dirname, "../frontend/build");
+if (fs.existsSync(path.join(build, "index.html"))) {
+  app.use(express.static(build));
+  app.get(["/", "/chats"], (req, res) => res.sendFile(path.join(build, "index.html")));
+} else {
+  app.get("/", (req, res) => res.send("API is running"));
+}
 app.use(notFound);
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5000;
-const server = app.listen(PORT, console.log(`Server started on PORT ${PORT}`.yellow.bold));
-
-const io = require('socket.io')(server, {
-    pingTimeout: 60000,
-    cors: {
-        origin: "http://localhost:3000",
-        // credentials: true,
-    },
+io.use(async (socket, next) => {
+  try {
+    const id = verifyToken(socket.handshake.auth.token);
+    if (id && await User.exists({ _id: id })) {
+      socket.data.userId = id;
+      return next();
+    }
+  } catch {
+    return next(new Error("Authentication unavailable"));
+  }
+  next(new Error("Please sign in again"));
 });
 
 io.on("connection", (socket) => {
-    console.log("Connected to socket.io");
-    socket.on("setup", (userData) => {
-        socket.join(userData._id);
-        socket.emit("connected");
+  const userId = socket.data.userId;
+  socket.join(`user:${userId}`);
+
+  for (const event of ["typing", "stop typing"]) {
+    socket.on(event, async (chatId) => {
+      if (typeof chatId !== "string" || !/^[a-f\d]{24}$/i.test(chatId)) return;
+      try {
+        const chat = await Chat.findOne({ _id: chatId, users: userId }).select("users");
+        if (!chat) return;
+        const rooms = chat.users.filter((id) => String(id) !== userId).map((id) => `user:${id}`);
+        if (rooms.length) socket.to(rooms).emit(event, { chatId, userId });
+      } catch {
+        console.error("Could not relay typing status");
+      }
     });
-
-    socket.on("join chat", (room) => {
-        socket.join(room);
-        console.log("User Joined Room: " + room);
-    });
-
-    socket.on("typing", (room) => socket.in(room).emit("typing"));
-    socket.on("stop typing", (room) => socket.in(room).emit("stop typing"));
-
-    socket.on("new message", (newMessageRecieved) => {
-        var chat = newMessageRecieved.chat;
-
-        if (!chat.users) return console.log("chat.users not defined");
-
-        chat.users.forEach((user) => {
-            if (user._id == newMessageRecieved.sender._id) return;
-
-            socket.in(user._id).emit("message recieved", newMessageRecieved);
-        });
-    });
-
-    socket.off("setup", () => {
-        console.log("USER DISCONNECTED");
-        socket.leave(userData._id);
-    });
+  }
 });
+
+async function start() {
+  if (!process.env.JWT_SECRET) throw new Error("Set JWT_SECRET in .env before starting the server");
+  await connectDB();
+  await Promise.all([Chat.init(), User.init()]);
+  const port = process.env.PORT || 5000;
+  server.listen(port, () => console.log(`Server listening on port ${port}`));
+}
+
+if (require.main === module) {
+  server.on("error", (error) => {
+    console.error(`Server could not listen (${error.code || "unknown error"})`);
+    process.exit(1);
+  });
+  start().catch((error) => {
+    console.error(error.message.startsWith("Set JWT_SECRET") ? error.message : "Could not connect to MongoDB. Check MONGO_URI and database availability.");
+    process.exit(1);
+  });
+}
+
+module.exports = { app, server, io };

@@ -1,204 +1,123 @@
 const asyncHandler = require("express-async-handler");
+const { isObjectIdOrHexString, Types } = require("mongoose");
 const Chat = require("../models/chatModel");
 const User = require("../models/userModel");
 
-//@description     Create or fetch One to One Chat
-//@route           POST /api/chat/
-//@access          Protected
+function populateChat(query) {
+  return query.populate("users", "name pic email")
+    .populate("groupAdmin", "name pic email")
+    .populate({ path: "latestMessage", populate: { path: "sender", select: "name pic" } });
+}
+
 const accessChat = asyncHandler(async (req, res) => {
-    const { userId } = req.body;
+  const { userId } = req.body;
+  if (typeof userId !== "string" || !isObjectIdOrHexString(userId) || req.user.id === userId.toLowerCase()) {
+    return res.status(400).json({ message: "Choose another user to start a conversation" });
+  }
+  const otherUser = await User.exists({ _id: userId });
+  if (!otherUser) return res.status(404).json({ message: "User not found" });
 
-    if (!userId) {
-        console.log("UserId param not sent with request");
-        return res.sendStatus(400);
-    }
+  const users = [req.user._id, otherUser._id];
+  const existing = await populateChat(Chat.findOne({ isGroupChat: false, users: { $all: users, $size: 2 } }));
+  if (existing) return res.json(existing);
 
-    var isChat = await Chat.find({
-        isGroupChat: false,
-        $and: [
-            { users: { $elemMatch: { $eq: req.user._id } } },
-            { users: { $elemMatch: { $eq: userId } } },
-        ],
-    })
-        .populate("users", "-password")
-        .populate("latestMessage");
-
-    isChat = await User.populate(isChat, {
-        path: "latestMessage.sender",
-        select: "name pic email",
-    });
-
-    if (isChat.length > 0) {
-        res.send(isChat[0]);
-    } else {
-        var chatData = {
-            chatName: "sender",
-            isGroupChat: false,
-            users: [req.user._id, userId],
-        };
-
-        try {
-            const createdChat = await Chat.create(chatData);
-            const FullChat = await Chat.findOne({ _id: createdChat._id }).populate(
-                "users",
-                "-password"
-            );
-            res.status(200).send(FullChat);
-        } catch (error) {
-            res.status(400);
-            throw new Error(error.message);
-        }
-    }
+  const directKey = users.map(String).sort().join(":");
+  const filter = { directKey };
+  try {
+    const chat = await populateChat(Chat.findOneAndUpdate(filter, {
+      $setOnInsert: { users, chatName: "sender", isGroupChat: false },
+    }, { upsert: true, new: true }));
+    return res.json(chat);
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    return res.json(await populateChat(Chat.findOne(filter)));
+  }
 });
-
-//@description     Fetch all chats for a user
-//@route           GET /api/chat/
-//@access          Protected
 
 const fetchChats = asyncHandler(async (req, res) => {
-    try {
-        Chat.find({ users: { $elemMatch: { $eq: req.user._id } } })
-            .populate("users", "-password")
-            .populate("groupAdmin", "-password")
-            .populate("latestMessage")
-            .sort({ updatedAt: -1 })
-            .then(async (results) => {
-                results = await User.populate(results, {
-                    path: "latestMessage.sender",
-                    select: "name pic email",
-                });
-                res.status(200).send(results);
-            });
-    } catch (error) {
-        res.status(400);
-        throw new Error(error.message);
-    }
+  res.json(await populateChat(Chat.find({ users: req.user._id }).sort({ updatedAt: -1 })));
 });
 
-// //@description     Create New Group Chat
-// //@route           POST /api/chat/group
-// //@access          Protected
+function notifyGroup(req, group, removedId) {
+  const rooms = group.users.map((member) => "user:" + member.id);
+  if (removedId) rooms.push("user:" + removedId);
+  if (rooms.length) req.app.get("io").to(rooms).emit("group changed", {
+    chatId: group.id, removedId,
+  });
+}
+
 const createGroupChat = asyncHandler(async (req, res) => {
-    if (!req.body.users || !req.body.name) {
-        return res.status(400).send({ message: "Please Fill all the feilds" });
-    }
-
-    var users = JSON.parse(req.body.users);
-
-    if (users.length < 2) {
-        return res
-            .status(400)
-            .send("More than 2 users are required to form a group chat");
-    }
-
-    users.push(req.user);
-
+  const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
+  let members = req.body.users;
+  if (typeof members === "string") {
     try {
-        const groupChat = await Chat.create({
-            chatName: req.body.name,
-            users: users,
-            isGroupChat: true,
-            groupAdmin: req.user,
-        });
-
-        const fullGroupChat = await Chat.findOne({ _id: groupChat._id })
-            .populate("users", "-password")
-            .populate("groupAdmin", "-password");
-
-        res.status(200).json(fullGroupChat);
-    } catch (error) {
-        res.status(400);
-        throw new Error(error.message);
+      members = JSON.parse(members);
+    } catch {
+      return res.status(400).json({ message: "Invalid group members" });
     }
+  }
+  if (!name || !Array.isArray(members) || !members.every((id) => typeof id === "string" && isObjectIdOrHexString(id))) {
+    return res.status(400).json({ message: "Enter a group name and select valid members" });
+  }
+
+  const memberIds = [...new Set(members.map((id) => id.toLowerCase()))].filter((id) => id !== req.user.id);
+  if (memberIds.length < 2) return res.status(400).json({ message: "Select at least two other people" });
+  if (await User.countDocuments({ _id: { $in: memberIds } }) !== memberIds.length) {
+    return res.status(400).json({ message: "One or more members could not be found" });
+  }
+  const group = await Chat.create({
+    chatName: name, users: [...memberIds, req.user._id], isGroupChat: true, groupAdmin: req.user._id,
+  });
+  const populated = await populateChat(Chat.findById(group._id));
+  notifyGroup(req, populated);
+  res.status(201).json(populated);
 });
 
-// // @desc    Rename Group
-// // @route   PUT /api/chat/rename
-// // @access  Protected
+function groupFilter(chatId, userId) {
+  return { _id: chatId, isGroupChat: true, users: userId };
+}
+
 const renameGroup = asyncHandler(async (req, res) => {
-    const { chatId, chatName } = req.body;
-
-    const updatedChat = await Chat.findByIdAndUpdate(
-        chatId,
-        {
-            chatName: chatName,
-        },
-        {
-            new: true,
-        }
-    )
-        .populate("users", "-password")
-        .populate("groupAdmin", "-password");
-
-    if (!updatedChat) {
-        res.status(404);
-        throw new Error("Chat Not Found");
-    } else {
-        res.json(updatedChat);
-    }
+  const { chatId, chatName } = req.body;
+  if (!isObjectIdOrHexString(chatId) || typeof chatName !== "string" || !chatName.trim()) {
+    return res.status(400).json({ message: "Enter a group name" });
+  }
+  const group = await populateChat(Chat.findOneAndUpdate(groupFilter(chatId, req.user._id),
+    { chatName: chatName.trim() }, { new: true }));
+  if (!group) return res.status(404).json({ message: "Group not found" });
+  notifyGroup(req, group);
+  res.json(group);
 });
 
-// // @desc    Remove user from Group
-// // @route   PUT /api/chat/groupremove
-// // @access  Protected
-const removeFromGroup = asyncHandler(async (req, res) => {
-    const { chatId, userId } = req.body;
-
-    // check if the requester is admin
-
-    const removed = await Chat.findByIdAndUpdate(
-        chatId,
-        {
-            $pull: { users: userId },
-        },
-        {
-            new: true,
-        }
-    )
-        .populate("users", "-password")
-        .populate("groupAdmin", "-password");
-
-    if (!removed) {
-        res.status(404);
-        throw new Error("Chat Not Found");
-    } else {
-        res.json(removed);
-    }
-});
-
-// // @desc    Add user to Group / Leave
-// // @route   PUT /api/chat/groupadd
-// // @access  Protected
 const addToGroup = asyncHandler(async (req, res) => {
-    const { chatId, userId } = req.body;
-
-    // check if the requester is admin
-
-    const added = await Chat.findByIdAndUpdate(
-        chatId,
-        {
-            $push: { users: userId },
-        },
-        {
-            new: true,
-        }
-    )
-        .populate("users", "-password")
-        .populate("groupAdmin", "-password");
-
-    if (!added) {
-        res.status(404);
-        throw new Error("Chat Not Found");
-    } else {
-        res.json(added);
-    }
+  const { chatId, userId } = req.body;
+  if (!isObjectIdOrHexString(chatId) || !isObjectIdOrHexString(userId)) {
+    return res.status(400).json({ message: "Invalid group or user" });
+  }
+  if (!await User.exists({ _id: userId })) return res.status(404).json({ message: "User not found" });
+  const filter = { ...groupFilter(chatId, req.user._id), groupAdmin: req.user._id };
+  const group = await populateChat(Chat.findOneAndUpdate(filter, { $addToSet: { users: userId } }, { new: true }));
+  if (!group) return res.status(403).json({ message: "Only the group admin can add members" });
+  notifyGroup(req, group);
+  res.json(group);
 });
 
-module.exports = {
-    accessChat,
-    fetchChats,
-    createGroupChat,
-    renameGroup,
-    addToGroup,
-    removeFromGroup,
-};
+const removeFromGroup = asyncHandler(async (req, res) => {
+  const { chatId, userId } = req.body;
+  if (!isObjectIdOrHexString(chatId) || !isObjectIdOrHexString(userId)) {
+    return res.status(400).json({ message: "Invalid group or user" });
+  }
+  const filter = groupFilter(chatId, req.user._id);
+  if (!req.user._id.equals(userId)) filter.groupAdmin = req.user._id;
+  const memberId = new Types.ObjectId(userId);
+  const group = await populateChat(Chat.findOneAndUpdate(filter, [
+    { $set: { users: { $filter: { input: "$users", as: "member", cond: { $ne: ["$$member", memberId] } } } } },
+    { $set: { groupAdmin: { $cond: [{ $eq: ["$groupAdmin", memberId] },
+      { $ifNull: [{ $arrayElemAt: ["$users", 0] }, null] }, "$groupAdmin"] } } },
+  ], { new: true }));
+  if (!group) return res.status(403).json({ message: "Only the group admin can remove other members" });
+  notifyGroup(req, group, String(memberId));
+  res.json(group);
+});
+
+module.exports = { accessChat, fetchChats, createGroupChat, renameGroup, addToGroup, removeFromGroup };

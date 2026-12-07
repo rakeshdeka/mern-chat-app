@@ -1,16 +1,14 @@
-const notFound = (req, res, next) => {
-  const error = new Error(`Not Found - ${req.originalUrl}`);
-  res.status(404);
-  next(error);
+const notFound = (req, res) => {
+  res.status(404).json({ message: "Endpoint not found" });
 };
 
 const errorHandler = (err, req, res, next) => {
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-  res.status(statusCode);
-  res.json({
-    message: err.message,
-    stack: process.env.NODE_ENV === "production" ? null : err.stack,
-  });
+  if (res.headersSent) return next(err);
+  if (err.code === 11000) return res.status(409).json({ message: "That value is already in use" });
+
+  const invalid = err.name === "ValidationError" || err.name === "CastError";
+  const status = err.status || (invalid ? 400 : 500);
+  res.status(status).json({ message: status >= 500 ? "The server could not complete the request" : err.message });
 };
 
 module.exports = { notFound, errorHandler };

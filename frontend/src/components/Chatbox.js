@@ -1,23 +1,19 @@
-import React from 'react'
-import { ChatState } from '../context/ChatProvider'
-import { Box } from '@chakra-ui/layout'
-import SingleChat from './SingleChat'
-const Chatbox = (fetchAgain, setFetchAgain) => {
+import { ChatIcon } from "@chakra-ui/icons";
+import { Heading, Text } from "@chakra-ui/react";
+import { ChatState } from "../context/ChatProvider";
+import SingleChat from "./SingleChat";
 
-    const { selectedChat } = ChatState()
-
-    return (
-        <Box display={{ base: selectedChat ? "flex" : "none", md: "flex" }}
-            alignItems="center"
-            flexDir="column"
-            p={3}
-            bg="white"
-            w={{ base: "100%", md: "68%" }}
-            borderRadius="lg"
-            borderWidth="1px">
-            <SingleChat fetchAgain={fetchAgain} setFetchAgain={setFetchAgain} />
-        </Box>
-    )
+export default function Chatbox({ socket, refreshChats }) {
+  const { selectedChat } = ChatState();
+  return (
+    <section className={`conversation ${selectedChat ? "conversation-open" : ""}`} aria-label="Conversation">
+      {selectedChat ? <SingleChat key={selectedChat._id} socket={socket} refreshChats={refreshChats} /> : (
+        <div className="conversation-empty">
+          <div className="empty-icon"><ChatIcon /></div>
+          <Heading as="h2" size="md">Select a conversation</Heading>
+          <Text color="gray.600">Open a chat or search for someone to message.</Text>
+        </div>
+      )}
+    </section>
+  );
 }
-
-export default Chatbox

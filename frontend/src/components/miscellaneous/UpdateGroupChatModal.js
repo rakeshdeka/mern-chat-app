@@ -1,286 +1,82 @@
-import React from 'react'
-import { IconButton } from '@chakra-ui/button';
-import { useState } from 'react';
+import { useState } from "react";
+import { SettingsIcon } from "@chakra-ui/icons";
 import {
-    Modal,
-    ModalOverlay,
-    ModalContent,
-    ModalHeader,
-    ModalFooter,
-    ModalBody,
-    ModalCloseButton,
-    useDisclosure,
-    Button,
-    useToast,
-    FormControl,
-    Input,
-    Spinner
-} from '@chakra-ui/react'
-import { ViewIcon } from '@chakra-ui/icons';
-import { ChatState } from '../../context/ChatProvider';
-import { Box } from '@chakra-ui/layout';
-import UserBadgeItem from '../userAvatar/UserBadgeItem'
-import axios from 'axios'
-import UserListItem from '../userAvatar/UserListItem'
+  Button, FormControl, FormLabel, Heading, IconButton, Input, Modal, ModalBody, ModalCloseButton,
+  ModalContent, ModalFooter, ModalHeader, ModalOverlay, Tag, TagCloseButton, TagLabel, Wrap,
+  useDisclosure, useToast,
+} from "@chakra-ui/react";
+import axios from "axios";
+import { ChatState } from "../../context/ChatProvider";
+import UserSearch from "./UserSearch";
 
+export default function UpdateGroupChatModal({ refreshChats }) {
+  const modal = useDisclosure();
+  const { selectedChat: chat, setSelectedChat, setChats, user } = ChatState();
+  const [name, setName] = useState("");
+  const [pending, setPending] = useState("");
+  const toast = useToast();
+  const isAdmin = chat.groupAdmin?._id === user._id;
 
-const UpdateGroupChatModal = (fetchAgain, setFetchAgain, fetchMessages) => {
-    const { isOpen, onOpen, onClose } = useDisclosure();
-    const [groupChatName, setGroupChatName] = useState();
-    const [search, setSearch] = useState("");
-    const [searchResult, setSearchResult] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [renameloading, setRenameloading] = useState(false);
-    const toast = useToast();
-    const { selectedChat, setSelectedChat, user } = ChatState();
-
-    const handleRemove = async (user1) => {
-        if (selectedChat.groupAdmin._id !== user._id && user1._id !== user._id) {
-            toast({
-                title: "Only admins can remove someone!",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-            return;
-        }
-
-        try {
-            setLoading(true);
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.put(
-                `/api/chat/groupremove`,
-                {
-                    chatId: selectedChat._id,
-                    userId: user1._id,
-                },
-                config
-            );
-
-            user1._id === user._id ? setSelectedChat() : setSelectedChat(data);
-            setFetchAgain(!fetchAgain);
-            fetchMessages();
-            setLoading(false);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: error.response.data.message,
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-            setLoading(false);
-        }
-        // setGroupChatName("");
-    };
-    const handleRename = async () => {
-        if (!groupChatName) return;
-
-        try {
-            setRenameloading(true);
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.put(
-                `/api/chat/rename`,
-                {
-                    chatId: selectedChat._id,
-                    chatName: groupChatName,
-                },
-                config
-            );
-
-
-
-            setSelectedChat(data);
-            setFetchAgain(!fetchAgain);
-            setRenameloading(false);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: error.response.data.message,
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-            setRenameloading(false);
-        }
-        setGroupChatName("");
-
-
-
+  async function update(action, fields) {
+    if (pending) return;
+    setPending(action);
+    try {
+      const { data } = await axios.put(`/api/chat/${action}`, { chatId: chat._id, ...fields }, {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      const left = action === "groupremove" && fields.userId === user._id;
+      setSelectedChat((current) => current?._id === chat._id ? (left ? null : data) : current);
+      setChats((current) => left ? current.filter((item) => item._id !== chat._id) :
+        current.map((item) => item._id === chat._id ? data : item));
+      refreshChats();
+      if (left) modal.onClose();
+    } catch (error) {
+      toast({ title: "Could not update group", description: error.response?.data?.message,
+        status: "error", isClosable: true });
+    } finally {
+      setPending("");
     }
+  }
 
-    const handleSearch = async (query) => {
-        setSearch(query);
-        if (!query) {
-            return;
-        }
-
-        try {
-            setLoading(true);
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.get(`/api/user?search=${search}`, config);
-            console.log(data);
-            setLoading(false);
-            setSearchResult(data);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: "Failed to Load the Search Results",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom-left",
-            });
-            setLoading(false);
-        }
-    };
-
-    const handleAddUser = async (user1) => {
-        if (selectedChat.users.find((u) => u._id === user1._id)) {
-            toast({
-                title: "User Already in group!",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-            return;
-        }
-
-        if (selectedChat.groupAdmin._id !== user._id) {
-            toast({
-                title: "Only admins can add someone!",
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-            return;
-        }
-
-        try {
-            setLoading(true);
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${user.token}`,
-                },
-            };
-            const { data } = await axios.put(
-                `/api/chat/groupadd`,
-                {
-                    chatId: selectedChat._id,
-                    userId: user1._id,
-                },
-                config
-            );
-
-            setSelectedChat(data);
-            setFetchAgain(!fetchAgain);
-            setLoading(false);
-        } catch (error) {
-            toast({
-                title: "Error Occured!",
-                description: error.response.data.message,
-                status: "error",
-                duration: 5000,
-                isClosable: true,
-                position: "bottom",
-            });
-            setLoading(false);
-        }
-        // setGroupChatName("");
-    };
-
-
-    return (
-        <>
-            <IconButton display={{ base: "flex" }} icon={<ViewIcon />} onClick={onOpen} />
-
-            <Modal isOpen={isOpen} onClose={onClose} isCentered>
-                <ModalOverlay />
-                <ModalContent>
-                    <ModalHeader
-                        fontSize="35px"
-                        fontFamily="Work sans"
-                        display="flex"
-                        justifyContent="center"
-                    >{selectedChat.chatName}</ModalHeader>
-                    <ModalCloseButton />
-                    <ModalBody>
-                        <Box w="100%" display="flex" flexWrap="wrap" pb={3}>
-                            {selectedChat.users.map((u) => (
-                                <UserBadgeItem
-                                    key={user._id} // change to u_id if getting error
-                                    user={u}
-                                    admin={selectedChat.groupAdmin}
-                                    handleFunction={() => handleRemove(u)}
-                                />
-                            ))}
-                        </Box>
-                        <FormControl display="flex">
-                            <Input
-                                placeholder="Chat Name"
-                                mb={3}
-                                value={groupChatName}
-                                onChange={(e) => setGroupChatName(e.target.value)}
-                            />
-                            <Button
-                                variant="solid"
-                                colorScheme="teal"
-                                ml={1}
-                                isLoading={renameloading}
-                                onClick={handleRename}
-                            >
-                                Update
-                            </Button>
-                        </FormControl>
-
-                        <FormControl>
-                            <Input
-                                placeholder="Add User to group"
-                                mb={1}
-                                onChange={(e) => handleSearch(e.target.value)}
-                            />
-                        </FormControl>
-
-                        {loading ? (
-                            <Spinner size="lg" />
-                        ) : (
-                            searchResult?.map((user) => (
-                                <UserListItem
-                                    key={user._id}
-                                    user={user}
-                                    handleFunction={() => handleAddUser(user)}
-                                />
-                            ))
-                        )}
-
-                    </ModalBody>
-
-                    <ModalFooter>
-                        <Button onClick={() => handleRemove(user)} colorScheme="red">
-                            Leave Group
-                        </Button>
-                    </ModalFooter>
-                </ModalContent>
-            </Modal>
-        </>
-    )
+  return (
+    <>
+      <IconButton variant="ghost" aria-label="Group settings" icon={<SettingsIcon />}
+        onClick={() => { setName(chat.chatName); modal.onOpen(); }} />
+      <Modal isOpen={modal.isOpen} onClose={modal.onClose} isCentered scrollBehavior="inside">
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader>Group settings</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody>
+            <form onSubmit={(event) => { event.preventDefault(); if (name.trim()) update("rename", { chatName: name }); }}>
+              <FormControl id="edit-group-name" isRequired mb={4}>
+                <FormLabel>Group name</FormLabel>
+                <div className="password-field">
+                  <Input value={name} onChange={(event) => setName(event.target.value)} />
+                  <Button type="submit" isDisabled={!!pending || !name.trim() || name.trim() === chat.chatName}>Save</Button>
+                </div>
+              </FormControl>
+            </form>
+            <Heading size="xs" mb={2}>Members</Heading>
+            <Wrap mb={4}>
+              {chat.users.map((member) => <Tag key={member._id}>
+                <TagLabel>{member.name}{chat.groupAdmin?._id === member._id ? " (admin)" : ""}</TagLabel>
+                {isAdmin && member._id !== user._id && <TagCloseButton isDisabled={!!pending}
+                  aria-label={`Remove ${member.name}`} onClick={() => update("groupremove", { userId: member._id })} />}
+              </Tag>)}
+            </Wrap>
+            {isAdmin && <>
+              <Heading size="xs" mb={2}>Add members</Heading>
+              <UserSearch excluded={chat.users.map((member) => member._id)} disabled={!!pending}
+                onSelect={(member) => update("groupadd", { userId: member._id })} />
+            </>}
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="outline" colorScheme="red" isDisabled={!!pending}
+              onClick={() => update("groupremove", { userId: user._id })}>Leave group</Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+    </>
+  );
 }
-
-export default UpdateGroupChatModal
